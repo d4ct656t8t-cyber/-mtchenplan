@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ämtchenplan – Selbsttest</title>
+<style>
+  body { font-family: -apple-system, Helvetica, Arial, sans-serif; background: #F5F3EE; color: #2A2925; margin: 0; padding: 20px 24px 60px; font-size: 16px; }
+  h1 { font-size: 22px; } a { color: #4A7FB0; font-size: 17px; }
+  .t { background: #fff; border: 1px solid #E4E0D7; border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+  .t.ok b { color: #5E9E6E; } .t.bad b { color: #C25A57; } .t small { color: #8A867D; display: block; margin-top: 3px; }
+  #sum { font-size: 18px; font-weight: 600; margin: 16px 0; }
+</style>
+</head>
+<body>
+<a href="index.html">‹ Zurück zur App</a>
+<h1>Selbsttest der Planungslogik</h1>
+<div id="sum">Tests laufen …</div>
+<div id="out"></div>
+<script src="logic.js"></script>
+<script src="store.js"></script>
+<script src="tests.js"></script>
+<script>
+  setTimeout(function () {
+    var out = document.getElementById('out');
+    var r = window.runTests(function (good, name, msg) {
+      var d = document.createElement('div');
+      d.className = 't ' + (good ? 'ok' : 'bad');
+      d.innerHTML = '<b>' + (good ? '✓' : '✗') + '</b> ' + name.replace(/</g, '&lt;') + (msg ? '<small>' + String(msg).replace(/</g, '&lt;') + '</small>' : '');
+      out.appendChild(d);
+    });
+    document.getElementById('sum').textContent = r.passed + ' bestanden, ' + r.failed + ' fehlgeschlagen';
+    document.getElementById('sum').style.color = r.failed ? '#C25A57' : '#5E9E6E';
+  }, 50);
+</script>
+</body>
+</html>
