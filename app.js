@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '2.0.0';
+  var APP_VERSION = '2.0.1';
   var IDLE_MS = 3 * 60 * 1000;     // nach 3 Minuten ohne Berührung zurück zur Hauptseite
   var WAKE_MS = 60 * 1000;         // Nachtmodus: Antippen weckt für 1 Minute
   var SYNC_DELAY_MS = 60 * 1000;   // Änderungen 1 Minute sammeln, dann hochladen
