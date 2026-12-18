@@ -1,131 +1,141 @@
-# Ämtchenplan – Anleitung
+# Ämtchenplan – Anleitung (Version 2.0)
 
-So kommt der Ämtchenplan aufs iPad an der Wand. Du brauchst dafür keine Programmierkenntnisse, nur einen Computer mit Browser und das iPad.
+Diese Anleitung erklärt, wie der Ämtchenplan aufs iPad an der Wand kommt, wie du von Version 1 auf Version 2 wechselst und wie die Handys eine Nur-Lese-Ansicht bekommen. Programmierkenntnisse brauchst du keine, nur einen Computer (oder das iPad) mit Browser.
 
 ## Was ist im Ordner?
 
 | Datei | Wozu |
 |---|---|
 | `index.html`, `styles.css`, `app.js` | die App selbst |
-| `logic.js` | der Planungs-Algorithmus |
-| `store.js` | Speichern und Backup |
+| `logic.js` | Planungs-Algorithmus, Abhaken, Zusatz-Ämtchen |
+| `store.js` | Speichern (dreifach), Prüfen beim Start, Backup |
+| `sync.js` | Abgleich mit GitHub für die Handy-Ansicht (neu in Version 2) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline-Betrieb und Home-Bildschirm-Symbol |
-| `test.html`, `tests.js` | Selbsttest der Logik |
+| `test.html`, `tests.js` | Selbsttest |
 | `ANLEITUNG.md` | diese Anleitung |
 
-Deine Daten (Namen, Plan, Historie) stecken **nicht** in diesen Dateien. Sie entstehen erst auf dem iPad und bleiben dort.
+---
+
+## A. Update von Version 1 auf Version 2 (euer Fall)
+
+Eure Daten auf dem iPad bleiben erhalten. Zur Sicherheit trotzdem vorher ein Backup machen.
+
+1. **Backup am iPad:** Verwaltung → Einstellungen → **Backup exportieren** → in Dateien sichern.
+2. **Dateien auf GitHub ersetzen:** Am Computer github.com öffnen, euer Repository `aemtchenplan` öffnen → **Add file** → **Upload files** → den **Inhalt** des Ordners `aemtchen` (alle Dateien und den Ordner `icons`) hineinziehen → **Commit changes**. Gleichnamige Dateien werden ersetzt, `sync.js` kommt neu dazu.
+3. 1–2 Minuten warten. Dann am iPad die App öffnen und **Verwaltung → Einstellungen → App neu laden** tippen, nötigenfalls zweimal. Unten in den Einstellungen sollte „Version 2.0.0“ stehen.
+4. **Selbsttest:** Verwaltung → Einstellungen → **Selbsttest**. Alle Tests sollten grün sein.
+
+Was sich beim Update automatisch umstellt:
+- **Alte Wochen** (vor dem Update) haben keine Häkchen und gelten deshalb nie als „offen“.
+- **Die laufende Woche** kann man ab sofort abhaken. Für diese eine Woche gilt eine Schonfrist: Was nicht abgehakt wird, erscheint nächste Woche nicht als „nachholen“.
+- **Ab der nächsten Woche** gilt alles normal.
 
 ---
 
-## 1. Dateien online stellen (GitHub Pages, gratis)
+## B. Neu einrichten (falls ihr einmal ganz von vorne beginnt)
 
-Die Dateien müssen einmal unter einer https-Adresse erreichbar sein, damit das iPad sie laden und offline speichern kann.
+### 1. Dateien online stellen (GitHub Pages, gratis)
 
-1. Auf **github.com** ein Konto erstellen (gratis) und anmelden.
-2. Oben rechts auf **+** → **New repository** klicken.
-   - Name: `aemtchenplan`
-   - **Public** auswählen (für GitHub Pages im Gratis-Konto nötig; es stehen keine persönlichen Daten drin).
-   - **Create repository** klicken.
-3. Auf der neuen Seite den Link **uploading an existing file** anklicken.
-4. Den **Inhalt** des Ordners `aemtchen` (alle Dateien *und* den Ordner `icons`) ins Browserfenster ziehen. Wichtig: `index.html` muss danach direkt in der obersten Ebene liegen, nicht in einem Unterordner.
-5. Unten auf **Commit changes** klicken.
-6. Oben auf **Settings** → links **Pages**.
-   - Bei „Source“: **Deploy from a branch**
-   - Bei „Branch“: **main** und **/ (root)** wählen → **Save**.
-7. 1–2 Minuten warten und die Seite neu laden. Oben erscheint die Adresse, z.B.
-   `https://DEIN-NAME.github.io/aemtchenplan/`
-8. Die Adresse auf dem Computer öffnen: Der Ämtchenplan sollte erscheinen. Zur Kontrolle `…/aemtchenplan/test.html` öffnen: Alle Tests sollten grün sein.
+1. Auf **github.com** ein Konto erstellen und anmelden.
+2. **+** → **New repository**, Name `aemtchenplan`, **Public**, **Create repository**.
+3. **uploading an existing file** → den Inhalt des Ordners `aemtchen` hineinziehen → **Commit changes**. Wichtig: `index.html` muss in der obersten Ebene liegen.
+4. **Settings** → **Pages** → „Deploy from a branch“, Branch **main**, Ordner **/ (root)** → **Save**.
+5. Nach 1–2 Minuten ist die App unter `https://DEIN-NAME.github.io/aemtchenplan/` erreichbar.
 
-> Alternative ohne Git-Konto: **Netlify Drop** (app.netlify.com/drop). Dort den Ordner hineinziehen. Damit die Seite dauerhaft bleibt, braucht es aber auch dort ein Gratis-Konto.
+### 2. Aufs iPad
 
----
+1. Die Adresse in **Safari** öffnen → **Teilen** → **Zum Home-Bildschirm** → **Hinzufügen**.
+2. Die App immer über das Symbol **„Ämtchen“** öffnen, nicht über Safari.
+3. Beim ersten Öffnen **„Wand-iPad“** wählen. Danach entweder **„Von GitHub wiederherstellen“** (wenn es schon Daten gibt), **„Aus Backup-Datei“** oder **„Neu beginnen“**.
+4. Verwaltung (Standard-PIN **1234**) → Einstellungen → **PIN ändern**.
 
-## 2. Auf dem iPad zum Home-Bildschirm hinzufügen
+### 3. Bildschirm und Geführter Zugriff
 
-1. Auf dem iPad **Safari** öffnen und die Adresse von oben eingeben.
-2. Oben auf das **Teilen-Symbol** (Quadrat mit Pfeil nach oben) tippen → **Zum Home-Bildschirm** → **Hinzufügen**.
-3. Safari schliessen und die App **über das neue Symbol „Ämtchen“** auf dem Home-Bildschirm öffnen.
-   Wichtig: Die App vom Home-Bildschirm hat einen eigenen Datenspeicher. Immer dieses Symbol benutzen, nicht den Safari-Tab.
-4. Die App einmal mit Internet öffnen und ein paar Sekunden warten. Danach läuft sie auch offline (zum Testen: Flugmodus an, App neu öffnen).
+- **Bildschirm anlassen:** Einstellungen → **Anzeige & Helligkeit** → **Automatische Sperre** → **Nie**, und das iPad am Ladegerät lassen.
+- **Geführter Zugriff einrichten:** Einstellungen → **Bedienungshilfen** → **Geführter Zugriff** → einschalten und unter Code-Einstellungen einen Code festlegen.
+- **Geführten Zugriff starten:** App öffnen → **Home-Taste 3× drücken** → **Starten**.
+- **Geführten Zugriff beenden:** Home-Taste 3× drücken → Code eingeben → **Beenden**.
 
 ---
 
-## 3. Einrichten
+## C. Abhaken, Erinnerungen, Nachholen
 
-1. Unten rechts auf **Plan & Verwaltung** tippen, dann oben rechts auf **Verwaltung**.
-2. PIN eingeben: Am Anfang ist sie **1234**.
-3. **Einstellungen** → **PIN ändern** → eigene 4-stellige PIN wählen.
-4. **Personen**: Namen eintragen („Bearbeiten“) und Farben wählen. Mit ▲▼ die Reihenfolge auf der Hauptseite festlegen.
-5. **Ämtchen**: Die Beispiel-Ämtchen anpassen, löschen oder neue hinzufügen.
-6. **Prüfung**: Die Beispieldaten sind absichtlich zu voll, darum steht dort Rot. Einen Vorschlag mit **Übernehmen** annehmen oder die Ämtchen von Hand anpassen, bis die Ampel grün oder gelb ist.
+- **Abhaken:** Neben jedem Ämtchen stehen grosse Kästchen, eines pro Durchgang (z.B. 3 beim Geschirrspüler). Antippen hakt ab, nochmals antippen macht es rückgängig. Ist alles abgehakt, wird die Zeile grau mit grünem Häkchen. Jedes Antippen wird sofort gespeichert.
+- **Erinnerung (gelb):** Ab Freitag 18 Uhr steht bei allen, die noch nicht fertig sind: „Bitte erledige noch dein Ämtchen für diese Woche.“ Zeitpunkt änderbar unter Verwaltung → Einstellungen → **Erinnerung**.
+- **Nachholen (rot):** Was in einer vergangenen Woche nicht abgehakt wurde, erscheint beim Namen als „Ämtchen von letzter Woche noch offen: … Bitte nachholen.“ Dazu gibt es ein Kästchen, mit dem man es nachträglich abhakt. Kurz danach erscheint unten „Rückgängig“, falls man sich vertippt hat. Offene Ämtchen bleiben sichtbar, bis sie abgehakt sind, auch über mehrere Wochen.
+- **Erlassen:** Verwaltung → **Offen** zeigt alle offenen Ämtchen. Dort „Erlassen“ tippen, z.B. wenn jemand krank war. Mit „Erlass aufheben“ lässt sich das rückgängig machen.
+- **Was sich nicht ändert:** Die Verteilung und die Punkte hängen nur von der Zuteilung ab. Offene Ämtchen verändern den Plan nicht.
+- **Statistik:** Zeigt pro Person erledigt, nachgeholt, erlassen und offen.
 
-Gut zu wissen:
-- Die **laufende Woche bleibt fix**. Änderungen an Personen und Ämtchen wirken ab nächster Woche. Wer diese Woche nicht kann, tauscht in der **Vorschau** (Knopf „⇄ Tauschen“ in der Wochenzeile).
-- **Abwesenheiten** werden mit Datum eingetragen. Eine Woche zählt als Ferienwoche, wenn mindestens 4 ihrer 7 Tage abgedeckt sind. Ferien erzeugen keine „Schulden“.
-- Nach 3 Minuten ohne Berührung springt die App von selbst zur Hauptseite zurück und sperrt die Verwaltung wieder.
+## D. Zusatz-Ämtchen (z.B. ein eigenes Bad für 3 Personen)
 
----
-
-## 4. Bildschirm immer an lassen
-
-Safari 15 kann den Bildschirm nicht selbst wach halten, deshalb:
-
-1. iPad-**Einstellungen** → **Anzeige & Helligkeit** → **Automatische Sperre** → **Nie**.
-2. Das iPad dauerhaft am Ladegerät lassen.
-3. Der **Nachtmodus** der App (Standard 23–6 Uhr) macht den Bildschirm fast schwarz. Antippen zeigt den Plan für 1 Minute. Die Hintergrundbeleuchtung bleibt dabei aber an. Wer es nachts ganz dunkel möchte, stellt die Helligkeit tief ein.
+- **Anlegen:** Verwaltung → **Ämtchen** → **+ Ämtchen hinzufügen** → **Zusatz-Ämtchen** wählen, die beteiligten Personen antippen, Intervall eintragen (z.B. alle 2 Wochen) → **Speichern**.
+- **Rotation:** Es rotiert nur unter diesen Personen, der Reihe nach. Ist jemand in den Ferien, übernimmt die nächste Person und wird danach einmal übersprungen. So gleicht es sich wieder aus.
+- **Unabhängig vom normalen Plan:** Zusatz-Ämtchen belegen keinen Platz, geben keine Punkte und zählen in der Prüfung nicht mit. Man kann also in derselben Woche ein normales Ämtchen und ein Zusatz-Ämtchen haben.
+- **Anzeige:** Auf der Hauptseite steht es als kleinere zweite Zeile mit eigenen Kästchen. In der Vorschau steht „+ Name“.
 
 ---
 
-## 5. Geführter Zugriff einrichten
+## E. Handy-Ansicht über GitHub
 
-Damit an der Wand niemand versehentlich aus der App fällt:
+So funktioniert es: Das iPad lädt die Daten nach jeder Änderung (gesammelt nach 1 Minute) und einmal täglich als Datei auf GitHub hoch. Die Handys lesen diese Datei, ohne GitHub-Konto. Ändern kann man weiterhin nur am iPad.
 
-1. **Einstellungen** → **Bedienungshilfen** → **Geführter Zugriff** → einschalten.
-2. Dort **Code-Einstellungen** → **Code für den geführten Zugriff festlegen** (merken!).
-3. Ebenfalls dort **Automatische Sperre** → **Nie** wählen, falls die Option angezeigt wird.
-4. Die App **Ämtchen** über den Home-Bildschirm öffnen.
-5. Die **Home-Taste dreimal schnell drücken** → **Geführter Zugriff**. Unten links unter **Optionen** z.B. die Standby-Taste und die Lautstärketasten ausschalten, dann oben rechts auf **Starten**.
-6. **Beenden:** Home-Taste dreimal drücken, Code eingeben, **Beenden**.
+> **Gut zu wissen:** Euer Repository ist öffentlich. Wer den genauen Link kennt, kann die Datei lesen: Namen, Ferien-Daten und den Plan. Die PIN und der Token sind **nicht** darin. Den Link also nur in der WG teilen.
 
-Hinweis: Je nach Einstellung blockiert iOS im geführten Zugriff das Teilen-Menü oder die Dateiauswahl. Klappt das Backup dort nicht, kurz den geführten Zugriff beenden (Schritt 6), das Backup machen und ihn wieder starten.
+### 1. Token auf GitHub erstellen
+
+Am einfachsten machst du das direkt am iPad in Safari. Dann musst du den Token nicht abtippen.
+
+1. Auf **github.com** anmelden.
+2. Oben rechts auf dein **Profilbild** → **Settings**.
+3. Links ganz unten **Developer settings**.
+4. Links **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+5. Die Felder ausfüllen:
+   - **Token name:** z.B. `Ämtchenplan iPad`
+   - **Expiration:** z.B. 1 Jahr. Trag dir das Ablaufdatum in den Kalender ein. Läuft der Token ab, zeigt das iPad „GitHub-Abgleich klappt nicht: Token ungültig oder abgelaufen“. Dann einfach einen neuen erstellen und eintragen.
+   - **Repository access:** **Only select repositories** → `aemtchenplan` auswählen.
+   - **Permissions:** Unter **Repository permissions** den Eintrag **Contents** auf **Read and write** stellen. In neueren Ansichten zuerst **Add permissions** → **Contents** wählen. „Metadata: Read-only“ wird automatisch dazugenommen. Sonst nichts anhaken.
+6. Unten **Generate token** tippen und den Token (beginnt mit `github_pat_…`) **kopieren**. GitHub zeigt ihn nur dieses eine Mal an.
+
+### 2. Token am iPad eintragen
+
+1. App → Verwaltung → **Einstellungen** → **Handy-Ansicht über GitHub**.
+2. **GitHub-Name** und **Repository** sind normalerweise schon ausgefüllt. Sonst eintragen, z.B. `DEIN-NAME` und `aemtchenplan`.
+3. Den Token ins Feld **Token** einfügen → **Token speichern und hochladen**.
+4. Nach ein paar Sekunden sollte bei „Letzter Abgleich“ **heute … ✓** stehen. Im Repository gibt es danach einen zweiten Branch **daten** mit der Datei `aemtchenplan.json`. Diesen Branch nicht löschen. GitHub Pages bleibt auf **main**.
+
+Der Token wird nur auf dem iPad gespeichert, nie angezeigt und kommt nie ins Backup. Wenn du ihn ersetzen willst: **Entfernen** tippen und neu eintragen.
+
+### 3. Auf den Handys
+
+1. Den Link (steht in den Einstellungen unter „Link für die Handys“, z.B. `https://DEIN-NAME.github.io/aemtchenplan/`) an alle schicken.
+2. Auf dem Handy öffnen → **„Nur ansehen“** wählen → einmal die eigene Person antippen. Das Handy merkt sich die Person.
+3. Optional: **Teilen** → **Zum Home-Bildschirm**, dann ist es wie eine App.
+4. Oben steht, wie aktuell die Daten sind (z.B. „Stand: heute 12:05“). Nach einer Änderung am iPad dauert es ein paar Minuten, bis die Handys sie sehen.
 
 ---
 
-## 6. Das erste Backup
+## F. Daten absichern
 
-Safari kann die Daten einer Web-App in seltenen Fällen löschen, z.B. bei sehr wenig Speicherplatz oder wenn man „Verlauf und Websitedaten löschen“ wählt. Darum regelmässig sichern:
+- **Dreifach gespeichert:** Das iPad speichert jede Änderung dreimal: Hauptkopie, Zweitkopie und eine Kopie in einem zweiten Speicher (IndexedDB). Jede Kopie hat eine Prüfsumme.
+- **Prüfung beim Start:** Ist die Hauptkopie beschädigt, nimmt die App automatisch die Zweitkopie und zeigt einen roten Hinweis.
+- **Wenn alles fehlt:** Findet die App gar keine Daten mehr, fängt sie **nicht** still von vorne an. Sie zeigt eine Warnung mit „Von GitHub wiederherstellen“ und „Aus Backup-Datei“.
+- **Dauerhafter Speicher:** Die App bittet Safari darum. Ob Safari das gewährt, steht in den Einstellungen.
+- **Überblick:** In den Einstellungen unter **Speicher** stehen „Zuletzt gespeichert“, „Letztes Backup“ und das Ergebnis der Datenprüfung.
+- **Backup:** Trotzdem regelmässig eins machen: Einstellungen → **Backup exportieren** → in Dateien sichern. Nach 30 Tagen ohne Backup erinnert die Hauptseite daran. Die Datei auf GitHub ist zusätzlich ein laufendes Backup: Einstellungen → **Von GitHub wiederherstellen**.
 
-1. **Verwaltung** → **Einstellungen** → **Backup exportieren**.
-2. **Teilen / In Dateien sichern** → **In Dateien sichern** → z.B. **iCloud Drive** → **Sichern**.
-   (Alternativ: „Als Text kopieren“ und in eine Notiz oder eine Mail an dich selbst einfügen.)
-3. Ist das letzte Backup älter als 30 Tage, erscheint unten auf der Hauptseite ein dezenter Hinweis.
+## G. Weitere Updates
 
-**Wiederherstellen:** **Verwaltung** → **Einstellungen** → **Backup importieren** → Datei wählen (oder Text einfügen) → **Importieren**. Achtung: Das ersetzt alle aktuellen Daten auf dem iPad.
+1. Die geänderten Dateien auf GitHub hochladen (**Add file** → **Upload files**).
+2. In `sw.js` die Versionsnummer in der ersten Zeile erhöhen (z.B. `aemtchenplan-v2.0.1`).
+3. Am iPad: **Einstellungen** → **App neu laden**.
 
----
-
-## 7. Updates einspielen (falls du später etwas änderst)
-
-1. Die geänderten Dateien wieder auf GitHub hochladen („Add file“ → „Upload files“).
-2. In `sw.js` die Versionsnummer in der ersten Zeile erhöhen, z.B. `aemtchenplan-v1.0.1`. Ohne diesen Schritt behält das iPad die alte Version.
-3. Das iPad holt das Update beim nächsten Start oder spätestens nach ein paar Stunden. Sofort geht es mit **Verwaltung** → **Einstellungen** → **App neu laden**, eventuell zweimal.
-
-Die Daten auf dem iPad bleiben bei einem Update erhalten.
-
----
-
-## So entsteht der Plan (kurz)
-
-- Jede Person hat pro Kalenderwoche (Mo–So) genau ein Ämtchen oder „frei“.
-- **Fällig** ist ein Ämtchen, wenn seit dem letzten Mal so viele Wochen vergangen sind wie sein Intervall. Gibt es mehr fällige Ämtchen als anwesende Personen, gewinnt das dringendste. Der Rest rutscht eine Woche nach hinten, aber nie zweimal hintereinander, solange es aufgeht.
-- **Vorziehen** (abschaltbar): Ein Ämtchen, das schon einmal verspätet war, darf 1 Woche früher drankommen, wenn es sonst wieder nicht passen würde. So bleibt der Rhythmus im Mittel genau erhalten.
-- **Wer macht was:** Die App wählt jede Woche die Verteilung mit den tiefsten „Kosten“ (Ungarische Methode). Teuer ist, wenn jemand bei den Punkten vorne liegt und trotzdem etwas Aufwändiges bekommt, wenn jemand dasselbe Ämtchen (oder „frei“) kürzlich hatte, besonders letzte Woche, und wenn jemand ein bestimmtes Ämtchen öfter gemacht hat als die anderen.
-- **Punkte** = Aufwand (1–3) des zugeteilten Ämtchens. Was zugeteilt ist, gilt als gemacht. Bei einem Tausch zählen die Punkte für die Person, die tatsächlich dran war.
-- **Machbarkeitsprüfung:** Nach jeder Änderung rechnet die App 104 Wochen im Voraus durch und zeigt eine Ampel mit Lösungsvorschlägen. Jeder Vorschlag ist selbst durchgerechnet.
+Das geht von jedem Computer aus, an dem du bei GitHub angemeldet bist.
 
 ## Wenn etwas nicht stimmt
 
-- **Alle Daten weg:** Backup importieren (Abschnitt 6).
-- **Falsche Woche oder Uhrzeit:** Datum, Uhrzeit und Zeitzone des iPads prüfen (Einstellungen → Allgemein → Datum & Uhrzeit → „Automatisch einstellen“).
-- **Alte Version wird angezeigt:** Abschnitt 7, Schritt 3.
-- **Logik prüfen:** **Verwaltung** → **Einstellungen** → **Selbsttest**. Alle Tests sollten grün sein.
+- **Rote Warnung „keine Daten gefunden“:** „Von GitHub wiederherstellen“ oder „Aus Backup-Datei“ wählen.
+- **Handy zeigt alte Daten:** Ist das iPad online? In den iPad-Einstellungen unter „Letzter Abgleich“ nachsehen.
+- **„Token ungültig oder abgelaufen“:** Einen neuen Token erstellen (Abschnitt E.1) und eintragen.
+- **Falsche Woche oder Uhrzeit:** Am iPad unter Einstellungen → Allgemein → Datum & Uhrzeit „Automatisch einstellen“ aktivieren.
+- **Logik prüfen:** Verwaltung → Einstellungen → **Selbsttest**.

@@ -6,6 +6,7 @@
   'use strict';
   var L = root.Logic || (typeof require !== 'undefined' ? require('./logic.js') : null);
   var S = root.Store || (typeof require !== 'undefined' ? safeRequire('./store.js') : null);
+  var Y = root.Sync || (typeof require !== 'undefined' ? safeRequire('./sync.js') : null);
   function safeRequire(p) { try { return require(p); } catch (e) { return null; } }
 
   var tests = [];
@@ -307,6 +308,7 @@
 
   test('Backup: Export und Import ergeben dieselben Daten', function () {
     if (!S) { test.info = 'store.js nicht geladen – übersprungen'; return; }
+    S.useMemory();
     var d = S.defaultData(W0);
     d.weeks = runWeeks(JSON.parse(JSON.stringify(d)), W0, 5).weeks;
     var txt = S.serialize(d);
@@ -316,6 +318,238 @@
     var bad = false;
     try { S.parseBackup('{"hallo":1}'); } catch (e) { bad = true; }
     ok(bad, 'ungültige Datei wird abgelehnt');
+  });
+
+  // ------------------------------------------------------------ Version 2: Speicher
+
+  function zusatz(id, members, interval, extra) {
+    var c = { id: id, name: 'Bad oben', kind: 'zusatz', members: members, interval: interval || 2, reps: 1, effort: 1, startWeek: W0 };
+    if (extra) Object.keys(extra).forEach(function (k) { c[k] = extra[k]; });
+    return c;
+  }
+  function stamp(w, dayOffset, hour) {
+    var a = L.ymdFromDay(L.mondayOfWeek(w) + dayOffset);
+    return new Date(a.y, a.m - 1, a.d, hour || 12).getTime();
+  }
+
+  test('Daten und Häkchen bleiben nach Neustart und Wochenwechsel erhalten', function () {
+    if (!S) { test.info = 'store.js nicht geladen – übersprungen'; return; }
+    S.useMemory();
+    var d = S.defaultData(W0);
+    L.catchUp(d, W0).forEach(function (r) { d.weeks[r.w] = r; });
+    var i3 = -1;
+    d.weeks[W0].rows.forEach(function (r, i) { if (r.reps === 3) i3 = i; });
+    d.weeks[W0] = L.toggleDone(d.weeks[W0], 'row', i3, 0, stamp(W0, 1));
+    d.weeks[W0] = L.toggleDone(d.weeks[W0], 'row', i3, 2, stamp(W0, 3));
+    ok(S.save(d), 'gespeichert');
+    var frozen = JSON.stringify(d.weeks[W0]);
+    // „Neustart“: neu laden
+    var r1 = S.loadLocal(W0);
+    eq(r1.source, 'main');
+    eq(JSON.stringify(r1.data.weeks[W0]), frozen, 'Woche inkl. Häkchen unverändert');
+    // Wochenwechsel: neue Woche einfrieren, speichern, neu laden
+    var d2 = r1.data;
+    L.catchUp(d2, W0 + 1).forEach(function (r) { d2.weeks[r.w] = r; });
+    S.save(d2);
+    var r2 = S.loadLocal(W0 + 1);
+    eq(JSON.stringify(r2.data.weeks[W0]), frozen, 'alte Woche nach Wochenwechsel unverändert');
+    ok(r2.data.weeks[W0 + 1], 'neue Woche vorhanden');
+    eq(L.doneCount(r2.data.weeks[W0].rows[i3]), 2, 'zwei Häkchen erhalten');
+    eq(L.catchUp(r2.data, W0 + 1).length, 0, 'nichts wird neu berechnet');
+    eq(JSON.stringify(r2.data.people), JSON.stringify(d.people), 'Personen erhalten');
+    eq(JSON.stringify(r2.data.settings), JSON.stringify(d.settings), 'Einstellungen erhalten');
+  });
+
+  test('Beschädigte Hauptkopie → automatisch letzte gute Kopie', function () {
+    if (!S) return;
+    var mem = S.useMemory();
+    var d = S.defaultData(W0);
+    S.save(d);
+    d.people[0].name = 'Neu';
+    S.save(d);
+    mem.setItem(S.KEY, mem.getItem(S.KEY).replace('"Neu"', '"Kaputt"'));   // Prüfsumme stimmt nicht mehr
+    var r = S.loadLocal(W0);
+    eq(r.source, 'prev', 'Zweitkopie verwendet');
+    ok(r.mainBroken, 'Schaden erkannt');
+    eq(r.data.people[0].name, 'Person 1', 'Stand vor dem letzten Speichern');
+    mem.setItem(S.KEY, '{kaputt'); mem.removeItem(S.PREV);
+    var r2 = S.loadLocal(W0);
+    eq(r2.data, null, 'keine Daten → App zeigt Warnung statt still neu anzufangen');
+    ok(r2.mainBroken);
+  });
+
+  test('Umstellung von Version 1: alte Wochen ohne Häkchen gelten nicht als offen', function () {
+    if (!S) return;
+    var d = mk(5, [{ e: 3 }, { e: 3, r: 3 }, { e: 2 }, { e: 1 }, { i: 2 }]);
+    var v1 = L.plan(d, W0, 4);
+    v1.forEach(function (r) { r.rows.forEach(function (x) { delete x.done; }); delete r.extras; delete r.extrasDelayed; d.weeks[r.w] = r; });
+    d.version = 1;
+    var m = S.migrate(JSON.parse(JSON.stringify(d)), W0 + 3);
+    eq(m.version, 2);
+    ok(m.weeks[W0].rows.every(function (x) { return !L.isTask(x) || x.legacy; }), 'alte Wochen: legacy');
+    ok(m.weeks[W0 + 3].rows.every(function (x) { return !L.isTask(x) || (x.done && !x.legacy); }), 'laufende Woche abhakbar');
+    eq(L.openItems(m, W0 + 4).length, 0, 'Woche des Updates wird nie „offen“ (Schonfrist)');
+    m.weeks[W0 + 3] = L.toggleDone(m.weeks[W0 + 3], 'row', 0, 0, stamp(W0 + 3, 2));
+    eq(L.itemStatus(m.weeks[W0 + 3].rows[0], W0 + 3, W0 + 4), m.weeks[W0 + 3].rows[0].reps === 1 ? 'erledigt' : 'alt', 'Abhaken geht trotzdem');
+    runWeeks(m, W0 + 4, 1);
+    ok(m.weeks[W0 + 4].rows.every(function (x) { return !L.isTask(x) || (!x.soft && !x.legacy); }), 'ab der nächsten Woche normal');
+    eq(JSON.stringify(S.migrate(JSON.parse(JSON.stringify(m)), W0 + 5)), JSON.stringify(m), 'Umstellung ist wiederholbar');
+    eq(L.plan(m, W0 + 4, 4).map(function (r) { return r.rows.map(function (x) { return x.choreId; }).join(); }).join('|'),
+      L.plan(d, W0 + 4, 4).map(function (r) { return r.rows.map(function (x) { return x.choreId; }).join(); }).join('|'), 'Plan unverändert');
+  });
+
+  test('GitHub-Datei enthält keine PIN; Wiederherstellen daraus klappt', function () {
+    if (!S) return;
+    var d = S.defaultData(W0);
+    d.settings.pin = '4711'; d.settings.pinChanged = true;
+    var txt = S.publicPayload(d, '2026-12-18T11:00:00Z');
+    ok(txt.indexOf('4711') < 0, 'PIN nicht enthalten');
+    var back = S.parseBackup(txt, W0);
+    eq(back.settings.pin, '1234', 'Standard-PIN nach Wiederherstellen');
+    eq(JSON.stringify(back.chores), JSON.stringify(d.chores));
+  });
+
+  // ------------------------------------------------------------ Version 2: Abhaken
+
+  test('Erinnerung erscheint erst ab dem eingestellten Zeitpunkt', function () {
+    var s = {};  // Standard: Freitag 18 Uhr
+    eq(L.reminderDue(s, new Date(2026, 11, 17, 23, 0)), false, 'Donnerstag');
+    eq(L.reminderDue(s, new Date(2026, 11, 18, 17, 59)), false, 'Freitag 17:59');
+    eq(L.reminderDue(s, new Date(2026, 11, 18, 18, 0)), true, 'Freitag 18:00');
+    eq(L.reminderDue(s, new Date(2026, 11, 20, 23, 59)), true, 'Sonntag');
+    eq(L.reminderDue(s, new Date(2026, 11, 21, 8, 0)), false, 'Montag danach');
+    var sun = { remindDay: 0, remindHour: 10 };
+    eq(L.reminderDue(sun, new Date(2026, 11, 19, 20, 0)), false, 'Samstag bei Einstellung Sonntag 10 Uhr');
+    eq(L.reminderDue(sun, new Date(2026, 11, 20, 10, 0)), true, 'Sonntag 10:00');
+  });
+
+  test('Offenes Ämtchen erscheint in der Folgewoche als „nachholen“ und verschwindet nach dem Abhaken', function () {
+    var d = mk(5, [{ e: 3 }, { e: 3, r: 3 }, { e: 2 }, { e: 1 }, { i: 2 }]);
+    runWeeks(d, W0, 1);
+    var rec = d.weeks[W0];
+    eq(L.itemStatus(rec.rows[0], W0, W0), 'laufend');
+    eq(L.openItems(d, W0).length, 0, 'in der laufenden Woche nichts nachzuholen');
+    // Person 1 erledigt rechtzeitig, Person 2 hakt nur teilweise ab
+    var single = rec.rows.map(function (r, i) { return L.isTask(r) && r.reps === 1 ? i : -1; }).filter(function (i) { return i >= 0; });
+    var b = -1;
+    rec.rows.forEach(function (r, i) { if (r.reps === 3) b = i; });
+    var a = single[0], c = single[1];
+    for (var k = 0; k < rec.rows[a].reps; k++) d.weeks[W0] = L.toggleDone(d.weeks[W0], 'row', a, k, stamp(W0, 2));
+    d.weeks[W0] = L.toggleDone(d.weeks[W0], 'row', b, 0, stamp(W0, 2));
+    var before = JSON.stringify(L.plan(d, W0 + 1, 6).map(function (r) { return r.rows.map(function (x) { return x.choreId; }); }));
+    runWeeks(d, W0 + 1, 1);
+    eq(L.itemStatus(d.weeks[W0].rows[a], W0, W0 + 1), 'erledigt');
+    var open = L.openItems(d, W0 + 1);
+    ok(open.some(function (o) { return o.idx === b; }), 'teilweise abgehakt = offen');
+    ok(!open.some(function (o) { return o.idx === a; }), 'erledigt ist nicht offen');
+    // nachholen
+    var t = stamp(W0 + 1, 1);
+    d.weeks[W0] = L.completeItem(d.weeks[W0], 'row', b, t);
+    eq(L.itemStatus(d.weeks[W0].rows[b], W0, W0 + 1), 'nachgeholt');
+    ok(!L.openItems(d, W0 + 1).some(function (o) { return o.idx === b; }), 'nach dem Abhaken verschwunden');
+    // rückgängig und erlassen
+    d.weeks[W0] = L.uncompleteItem(d.weeks[W0], 'row', b, t);
+    ok(L.openItems(d, W0 + 1).some(function (o) { return o.idx === b; }), 'rückgängig: wieder offen');
+    d.weeks[W0] = L.setWaived(d.weeks[W0], 'row', c, true, t);
+    eq(L.itemStatus(d.weeks[W0].rows[c], W0, W0 + 1), 'erlassen');
+    // bleibt über mehrere Wochen offen
+    runWeeks(d, W0 + 2, 2);
+    ok(L.openItems(d, W0 + 3).filter(function (o) { return o.personId === d.weeks[W0].rows[b].personId; }).length >= 2, 'mehrere offene Ämtchen');
+    // Verteilung und Punkte unabhängig vom Erledigt-Status
+    var d0 = JSON.parse(JSON.stringify(d));
+    Object.keys(d0.weeks).forEach(function (k) { d0.weeks[k].rows.forEach(function (x) { if (x.done) x.done = x.done.map(function () { return 0; }); delete x.waived; }); });
+    eq(JSON.stringify(L.plan(d, W0 + 4, 8).map(function (r) { return r.rows; })),
+      JSON.stringify(L.plan(d0, W0 + 4, 8).map(function (r) { return r.rows; })), 'Plan hängt nicht vom Abhaken ab');
+    ok(before.length > 0);
+    var st = L.stats(d, 2027, W0 + 4);
+    var tot = blank(); st.people.forEach(function (p) { ['erledigt', 'nachgeholt', 'erlassen', 'offen'].forEach(function (k) { tot[k] += p.all.st[k]; }); });
+    ok(tot.erledigt >= 1 && tot.erlassen === 1 && tot.offen >= 1, 'Statistik zählt Status: ' + JSON.stringify(tot));
+    function blank() { return { erledigt: 0, nachgeholt: 0, erlassen: 0, offen: 0 }; }
+  });
+
+  test('Jahreswechsel mit offenem Ämtchen aus KW 52/53', function () {
+    var start = L.weekOfISO('2026-12-21');
+    var d = mk(3, [{ id: 'a' }, { id: 'b' }, { id: 'c' }], start);
+    runWeeks(d, start, 3);
+    eq(L.isoWeek(start + 1).week, 53);
+    var kw1 = start + 2;
+    eq(L.isoWeek(kw1).year + '-' + L.isoWeek(kw1).week, '2027-1');
+    var open = L.openItems(d, kw1);
+    eq(open.length, 6, 'KW 52 und KW 53 offen');
+    ok(open[0].w === start && open[5].w === start + 1, 'älteste zuerst');
+    // in KW 53 rechtzeitig (So 3.1.2027) erledigt → erledigt, nicht nachgeholt
+    d.weeks[start + 1] = L.completeItem(d.weeks[start + 1], 'row', 0, new Date(2027, 0, 3, 22, 0).getTime());
+    eq(L.itemStatus(d.weeks[start + 1].rows[0], start + 1, kw1), 'erledigt');
+    d.weeks[start] = L.completeItem(d.weeks[start], 'row', 1, new Date(2027, 0, 5, 9, 0).getTime());
+    eq(L.itemStatus(d.weeks[start].rows[1], start, kw1), 'nachgeholt');
+    eq(L.openItems(d, kw1).length, 4);
+  });
+
+  // ------------------------------------------------------------ Version 2: Zusatz-Ämtchen
+
+  test('Zusatz-Ämtchen rotiert unter 3 Personen alle 2 Wochen, auch bei Abwesenheit', function () {
+    var d = mk(5, [{ e: 3 }, { e: 3 }, { e: 2 }, { e: 1 }]);
+    d.chores.push(zusatz('bad2', ['p1', 'p3', 'p5'], 2));
+    var weeks = L.plan(d, W0, 12);
+    var seq = [];
+    weeks.forEach(function (r) { (r.extras || []).forEach(function (e) { seq.push((r.w - W0) + ':' + e.personId); }); });
+    eq(seq.join(' '), '0:p1 2:p3 4:p5 6:p1 8:p3 10:p5', 'Reihenfolge ohne Abwesenheit');
+    // p3 in Woche 2 abwesend
+    var mon = L.mondayOfWeek(W0 + 2);
+    d.absences.push({ id: 'x', personId: 'p3', from: L.isoFromDay(mon), to: L.isoFromDay(mon + 6) });
+    var w2 = L.plan(d, W0, 24);
+    var who = [];
+    w2.forEach(function (r) { (r.extras || []).forEach(function (e) { who.push(e.personId); if (r.w === W0 + 2) ok(e.personId !== 'p3', 'Abwesende übernimmt nicht'); }); });
+    eq(who.length, 12, 'alle 2 Wochen');
+    eq(who[1], 'p5', 'die nächste Person springt ein');
+    var counts = { p1: 0, p3: 0, p5: 0 };
+    who.forEach(function (p) { counts[p]++; });
+    ok(Math.max(counts.p1, counts.p3, counts.p5) - Math.min(counts.p1, counts.p3, counts.p5) <= 1, 'gleicht sich aus: ' + JSON.stringify(counts));
+    ok(who.indexOf('p2') < 0 && who.indexOf('p4') < 0, 'Nicht-Beteiligte nie');
+    // alle Beteiligten weg → eine Woche später
+    var d3 = mk(5, [{ e: 3 }]);
+    d3.chores.push(zusatz('z', ['p1', 'p2'], 2));
+    var m2 = L.mondayOfWeek(W0 + 2);
+    d3.absences.push({ id: 'y1', personId: 'p1', from: L.isoFromDay(m2), to: L.isoFromDay(m2 + 6) });
+    d3.absences.push({ id: 'y2', personId: 'p2', from: L.isoFromDay(m2), to: L.isoFromDay(m2 + 6) });
+    var w3 = L.plan(d3, W0, 6);
+    eq(w3[2].extras.length, 0); eq(w3[2].extrasDelayed.length, 1, 'als verschoben gemeldet');
+    eq(w3[3].extras.length, 1, 'eine Woche später erledigt');
+    // offene Zusatz-Ämtchen erscheinen ebenfalls zum Nachholen
+    var d4 = mk(5, [{ e: 3 }]);
+    d4.chores.push(zusatz('z', ['p2', 'p4'], 1));
+    runWeeks(d4, W0, 2);
+    var op = L.openItems(d4, W0 + 1);
+    ok(op.some(function (o) { return o.kind === 'extra' && o.choreId === 'z'; }), 'Zusatz offen');
+  });
+
+  test('Zusatz-Ämtchen beeinflusst normale Verteilung und Machbarkeitsprüfung nicht', function () {
+    var base = mk(5, [{ e: 3 }, { e: 3 }, { e: 2 }, { e: 1 }, { i: 2 }, { i: 5, e: 3 }]);
+    var withX = JSON.parse(JSON.stringify(base));
+    withX.chores.push(zusatz('z1', ['p1', 'p2', 'p3'], 1));
+    withX.chores.push(zusatz('z2', ['p4', 'p5'], 2, { reps: 2 }));
+    var a = L.plan(base, W0, 52).map(function (r) { return r.rows; });
+    var b = L.plan(withX, W0, 52).map(function (r) { return r.rows; });
+    eq(JSON.stringify(b), JSON.stringify(a), 'normale Zuteilung identisch');
+    var ca = L.check(base, W0), cb = L.check(withX, W0);
+    eq(cb.status, ca.status); eq(cb.need, ca.need, 'Plätze unverändert');
+    eq(JSON.stringify(cb.messages), JSON.stringify(ca.messages));
+    var st = L.stats(runWeeks(withX, W0, 10), 2027, W0 + 10);
+    var p1 = st.people.filter(function (p) { return p.id === 'p1'; })[0];
+    var ref = L.stats(runWeeks(base, W0, 10), 2027, W0 + 10).people.filter(function (p) { return p.id === 'p1'; })[0];
+    eq(p1.all.points, ref.all.points, 'Punkte ohne Zusatz');
+    ok(p1.all.x.chores.z1 >= 3, 'Zusatz separat gezählt');
+  });
+
+  test('GitHub: Repository aus der Adresse, Umlaute in der Datei', function () {
+    if (!Y) { test.info = 'sync.js nicht geladen – übersprungen'; return; }
+    var t = Y.target({}, { hostname: 'noel.github.io', pathname: '/aemtchenplan/index.html' });
+    eq(t.owner + '/' + t.repo + '@' + t.branch, 'noel/aemtchenplan@daten');
+    eq(Y.rawUrl(t), 'https://raw.githubusercontent.com/noel/aemtchenplan/daten/aemtchenplan.json');
+    eq(Y.target({}, { hostname: 'localhost', pathname: '/' }).ok, false, 'lokal: kein Ziel');
+    eq(Y.target({ owner: 'a', repo: 'b' }, { hostname: 'localhost', pathname: '/' }).ok, true, 'von Hand eingetragen');
+    var b = Y.b64('Müll & Geschirrspüler – Noël');
+    eq(decodeURIComponent(escape(atob(b))), 'Müll & Geschirrspüler – Noël', 'UTF-8 bleibt erhalten');
   });
 
   // ------------------------------------------------------------ Runner

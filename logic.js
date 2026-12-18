@@ -51,11 +51,13 @@ var Logic = (function () {
   }
 
   /** „23.–29. November“ oder „30. November – 6. Dezember“ */
-  function weekRangeText(w) {
+  function weekRangeText(w, short) {
     var a = ymdFromDay(mondayOfWeek(w)), b = ymdFromDay(mondayOfWeek(w) + 6);
     if (a.m === b.m) return a.d + '.–' + b.d + '. ' + MONTHS[b.m - 1];
+    if (short) return a.d + '. ' + monthShort(a.m) + ' – ' + b.d + '. ' + monthShort(b.m);
     return a.d + '. ' + MONTHS[a.m - 1] + ' – ' + b.d + '. ' + MONTHS[b.m - 1];
   }
+  function monthShort(m) { var n = MONTHS[m - 1]; return n.length <= 4 ? n : n.slice(0, 3) + '.'; }
   function weekShort(w) { return 'KW ' + isoWeek(w).week; }
   function weekLabel(w) { return weekShort(w) + ' · ' + weekRangeText(w); }
   function shortDate(day) { var a = ymdFromDay(day); return a.d + '.' + a.m + '.'; }
@@ -84,9 +86,11 @@ var Logic = (function () {
       .map(function (x) { return { id: x.p.id, name: x.p.name, color: x.p.color }; });
 
     var choreById = {};
-    var chores = [];
+    var chores = [], extras = [];
     (data.chores || []).forEach(function (c, i) {
       var cc = {
+        kind: c.kind === 'zusatz' ? 'zusatz' : 'normal',
+        members: Array.isArray(c.members) ? c.members.slice() : [],
         id: c.id, name: c.name, desc: c.desc || '',
         interval: Math.max(1, Math.round(num(c.interval, 1))),
         reps: Math.max(1, Math.round(num(c.reps, 1))),
@@ -95,7 +99,7 @@ var Logic = (function () {
         idx: i, paused: !!c.paused, archived: !!c.archived
       };
       choreById[c.id] = cc;
-      if (!cc.paused && !cc.archived) chores.push(cc);
+      if (!cc.paused && !cc.archived) (cc.kind === 'zusatz' ? extras : chores).push(cc);
     });
 
     var abs = {};
@@ -110,7 +114,8 @@ var Logic = (function () {
 
     return {
       people: people,
-      chores: chores,
+      chores: chores,           // nur normale Ämtchen
+      extras: extras,           // Zusatz-Ämtchen (eigene Rotation)
       choreById: choreById,
       abs: abs,
       swaps: opts.noSwaps ? {} : (data.swaps || {}),
@@ -139,7 +144,8 @@ var Logic = (function () {
   // ---------------------------------------------------------------- Zustand
 
   function newState() {
-    return { P: {}, T: {}, W: {}, N: {}, E: {}, L: {}, last: {}, drift: {}, occ: {} };
+    return { P: {}, T: {}, W: {}, N: {}, E: {}, L: {}, last: {}, drift: {}, occ: {},
+      X: { N: {}, E: {}, L: {}, last: {} } };   // X = Zusatz-Ämtchen, komplett getrennt
   }
   function cloneState(st) { return JSON.parse(JSON.stringify(st)); }
   function sub(obj, key) { return obj[key] || (obj[key] = {}); }
@@ -174,6 +180,16 @@ var Logic = (function () {
     });
   }
 
+  /** Zusatz-Ämtchen einbuchen. pool = anwesende Beteiligte. */
+  function commitExtra(st, w, cid, pid, pool) {
+    var X = st.X;
+    var n = pool.length || 1;
+    sub(X.N, pid)[cid] = (sub(X.N, pid)[cid] || 0) + 1;
+    pool.forEach(function (q) { sub(X.E, q)[cid] = (sub(X.E, q)[cid] || 0) + 1 / n; });
+    sub(X.L, pid)[cid] = w;
+    X.last[cid] = w;
+  }
+
   function commitRecord(st, rec) {
     var assign = [], shifts = {};
     (rec.rows || []).forEach(function (r) {
@@ -182,6 +198,9 @@ var Logic = (function () {
       if (r.choreId !== FREI && r.shift) shifts[r.choreId] = r.shift;
     });
     commit(st, rec.w, assign, shifts);
+    (rec.extras || []).forEach(function (e) {
+      commitExtra(st, rec.w, e.choreId, e.personId, e.pool && e.pool.length ? e.pool : [e.personId]);
+    });
   }
 
   function historyWeeks(ctx) {
@@ -340,6 +359,10 @@ var Logic = (function () {
       return { pid: p.id, cid: byPid[p.id].cid, effort: byPid[p.id].effort };
     }), shifts);
 
+    var isPresent = {};
+    present.forEach(function (p) { isPresent[p.id] = true; });
+    var ex = planExtras(ctx, st, w, isPresent);
+
     return {
       w: w,
       rows: ctx.people.map(function (p) {
@@ -348,14 +371,55 @@ var Logic = (function () {
         if (s.cid === FREI) return { personId: p.id, name: p.name, choreId: FREI, effort: 0 };
         return {
           personId: p.id, name: p.name, choreId: s.cid, choreName: s.c.name,
-          effort: s.c.effort, reps: s.c.reps, shift: shifts[s.cid] || 0
+          effort: s.c.effort, reps: s.c.reps, shift: shifts[s.cid] || 0, done: zeros(s.c.reps)
         };
       }),
+      extras: ex.list,
+      extrasDelayed: ex.delayed,
       delayed: bumped.map(function (x) { return { choreId: x.c.id, name: x.c.name, late: x.late + 1 }; }),
       pulled: pulled,
       present: n,
       swapped: swapped
     };
+  }
+
+  function zeros(n) { var a = []; for (var i = 0; i < n; i++) a.push(0); return a; }
+
+  /**
+   * Zusatz-Ämtchen einer Woche: rotieren nur unter den beteiligten, anwesenden Personen.
+   * Dran ist, wer gemessen an seinen anwesenden Wochen am seltensten dran war;
+   * bei Gleichstand wer es am längsten nicht mehr hatte, dann die feste Reihenfolge.
+   */
+  function planExtras(ctx, st, w, isPresent) {
+    var list = [], delayed = [];
+    var X = st.X;
+    ctx.extras.forEach(function (c) {
+      if (c.startWeek > w) return;
+      var last = X.last[c.id];
+      var due = last === undefined ? c.startWeek : Math.max(last + c.interval, c.startWeek);
+      if (due > w) return;
+      var members = ctx.people.filter(function (p) { return c.members.indexOf(p.id) >= 0; });
+      var pool = members.filter(function (p) { return isPresent[p.id]; });
+      if (!pool.length) {
+        if (members.length) delayed.push({ choreId: c.id, name: c.name, late: w - due + 1 });
+        return;
+      }
+      var best = null, bestKey = null;
+      pool.forEach(function (p, i) {
+        var dev = ((X.N[p.id] || {})[c.id] || 0) - ((X.E[p.id] || {})[c.id] || 0);
+        var lw = (X.L[p.id] || {})[c.id];
+        var key = [dev, lw === undefined ? -1e9 : lw, i];
+        if (!best || key[0] < bestKey[0] - 1e-9 ||
+            (Math.abs(key[0] - bestKey[0]) <= 1e-9 && (key[1] < bestKey[1] || (key[1] === bestKey[1] && key[2] < bestKey[2])))) {
+          best = p; bestKey = key;
+        }
+      });
+      var ids = pool.map(function (p) { return p.id; });
+      commitExtra(st, w, c.id, best.id, ids);
+      list.push({ personId: best.id, choreId: c.id, choreName: c.name, reps: c.reps,
+        shift: w - due, pool: ids, done: zeros(c.reps) });
+    });
+    return { list: list, delayed: delayed };
   }
 
   /**
@@ -402,7 +466,7 @@ var Logic = (function () {
     var ra = null, rb = null;
     copy.rows.forEach(function (r) { if (r.personId === a) ra = r; if (r.personId === b) rb = r; });
     if (!ra || !rb || ra.choreId === FERIEN || rb.choreId === FERIEN) return copy;
-    ['choreId', 'choreName', 'effort', 'reps', 'shift'].forEach(function (k) {
+    ['choreId', 'choreName', 'effort', 'reps', 'shift', 'done', 'waived', 'legacy', 'soft'].forEach(function (k) {
       var h = ra[k]; ra[k] = rb[k]; rb[k] = h;
     });
     copy.swapped = (copy.swapped || []).concat([[a, b]]);
@@ -711,6 +775,9 @@ var Logic = (function () {
     var activeN = ctx.people.length;
     var notes = [];
     weeks.forEach(function (r) {
+      (r.extrasDelayed || []).forEach(function (d) {
+        notes.push({ w: r.w, text: weekShort(r.w) + ': ' + q(d.name) + ' wird verschoben, weil alle Beteiligten weg sind.' });
+      });
       if (r.present < activeN && r.delayed && r.delayed.length) {
         notes.push({
           w: r.w,
@@ -722,36 +789,161 @@ var Logic = (function () {
     return notes;
   }
 
-  /** Statistik aus der Historie. year: ISO-Jahr für „dieses Jahr“. */
-  function stats(data, year) {
+  // ---------------------------------------------------------------- Abhaken
+
+  /** Ende der Woche w (Montag 0:00 der Folgewoche, Ortszeit) in Millisekunden. */
+  function weekEndMs(w) {
+    var a = ymdFromDay(mondayOfWeek(w + 1));
+    return new Date(a.y, a.m - 1, a.d).getTime();
+  }
+
+  function isTask(item) { return !!item && item.choreId !== FREI && item.choreId !== FERIEN; }
+
+  function doneCount(item) {
+    var reps = Math.max(1, item.reps || 1), d = item.done || [], n = 0;
+    for (var i = 0; i < reps; i++) if (d[i]) n++;
+    return n;
+  }
+
+  /**
+   * Status eines Eintrags (normale Zeile oder Zusatz-Ämtchen):
+   * 'erledigt' | 'nachgeholt' | 'erlassen' | 'offen' (vergangene Woche) | 'laufend' | 'alt' (vor dem Abhaken) | null
+   */
+  function itemStatus(item, w, curWeek) {
+    if (!isTask(item)) return null;
+    if (item.legacy) return 'alt';
+    if (item.waived) return 'erlassen';
+    var reps = Math.max(1, item.reps || 1), d = item.done || [], n = 0, maxTs = 0;
+    for (var i = 0; i < reps; i++) if (d[i]) { n++; if (d[i] > maxTs) maxTs = d[i]; }
+    if (n >= reps) return maxTs < weekEndMs(w) ? 'erledigt' : 'nachgeholt';
+    if (w >= curWeek) return 'laufend';
+    return item.soft ? 'alt' : 'offen';   // soft: Woche des Updates, nie „offen“
+  }
+
+  /** Alle offenen Einträge aus vergangenen Wochen (älteste zuerst). */
+  function openItems(data, curWeek) {
+    var out = [];
     var ctx = prepare(data);
+    historyWeeks(ctx).forEach(function (w) {
+      if (w >= curWeek) return;
+      var rec = ctx.history[w];
+      [['row', rec.rows || []], ['extra', rec.extras || []]].forEach(function (pair) {
+        pair[1].forEach(function (item, idx) {
+          if (itemStatus(item, w, curWeek) !== 'offen') return;
+          var c = ctx.choreById[item.choreId];
+          out.push({ w: w, kind: pair[0], idx: idx, personId: item.personId, choreId: item.choreId,
+            name: c ? c.name : item.choreName, reps: Math.max(1, item.reps || 1), done: doneCount(item) });
+        });
+      });
+    });
+    return out;
+  }
+
+  /** Ist der Erinnerungszeitpunkt dieser Woche erreicht? day: 0=So … 6=Sa (wie Date.getDay), Standard Fr 18 Uhr. */
+  function reminderDue(settings, now) {
+    var s = settings || {};
+    var day = s.remindDay === undefined ? 5 : +s.remindDay;
+    var hour = s.remindHour === undefined ? 18 : +s.remindHour;
+    var cur = ((now.getDay() + 6) % 7) * 24 + now.getHours() + now.getMinutes() / 60;
+    return cur >= ((day + 6) % 7) * 24 + hour;
+  }
+
+  function itemsOf(rec, kind) { return kind === 'extra' ? (rec.extras || []) : (rec.rows || []); }
+
+  /** Ein Kästchen umschalten (gibt eine Kopie der Woche zurück). */
+  function toggleDone(rec, kind, idx, k, nowMs) {
+    var copy = JSON.parse(JSON.stringify(rec));
+    var item = itemsOf(copy, kind)[idx];
+    if (!isTask(item)) return copy;
+    var reps = Math.max(1, item.reps || 1);
+    var d = item.done || [];
+    while (d.length < reps) d.push(0);
+    d[k] = d[k] ? 0 : nowMs;
+    item.done = d;
+    return copy;
+  }
+
+  /** Alle fehlenden Durchgänge abhaken (Nachholen). */
+  function completeItem(rec, kind, idx, nowMs) {
+    var copy = JSON.parse(JSON.stringify(rec));
+    var item = itemsOf(copy, kind)[idx];
+    if (!isTask(item)) return copy;
+    var reps = Math.max(1, item.reps || 1), d = item.done || [];
+    for (var i = 0; i < reps; i++) if (!d[i]) d[i] = nowMs;
+    item.done = d;
+    return copy;
+  }
+
+  /** Nachholen rückgängig: die zuletzt gesetzten Häkchen (Zeitstempel nowMs) wieder entfernen. */
+  function uncompleteItem(rec, kind, idx, stampMs) {
+    var copy = JSON.parse(JSON.stringify(rec));
+    var item = itemsOf(copy, kind)[idx];
+    if (!item || !item.done) return copy;
+    item.done = item.done.map(function (t) { return t === stampMs ? 0 : t; });
+    return copy;
+  }
+
+  function setWaived(rec, kind, idx, on, nowMs) {
+    var copy = JSON.parse(JSON.stringify(rec));
+    var item = itemsOf(copy, kind)[idx];
+    if (!isTask(item)) return copy;
+    if (on) item.waived = nowMs; else delete item.waived;
+    return copy;
+  }
+
+  // ---------------------------------------------------------------- Statistik
+
+  function blankStatus() { return { erledigt: 0, nachgeholt: 0, erlassen: 0, offen: 0 }; }
+  function blankBucket() {
+    return { points: 0, weeks: 0, frei: 0, ferien: 0, chores: {}, st: blankStatus(), x: { chores: {}, st: blankStatus() } };
+  }
+
+  /** Statistik aus der Historie. year: ISO-Jahr für „dieses Jahr“. curWeek: laufende Woche. */
+  function stats(data, year, curWeek) {
+    var ctx = prepare(data);
+    if (curWeek === undefined) curWeek = 1e9;
     var people = {};
     (data.people || []).forEach(function (p) {
       people[p.id] = { id: p.id, name: p.name, color: p.color, removed: !!p.removed, active: p.active !== false,
-        all: blank(), year: blank() };
+        all: blankBucket(), year: blankBucket() };
     });
-    function blank() { return { points: 0, weeks: 0, frei: 0, ferien: 0, chores: {} }; }
-    var choreNames = {};
+    function person(id, name) {
+      return people[id] || (people[id] = { id: id, name: name || '?', removed: true, all: blankBucket(), year: blankBucket() });
+    }
+    var choreNames = {}, extraNames = {};
+    function nameOf(map, item) {
+      if (!map[item.choreId]) {
+        var c = ctx.choreById[item.choreId];
+        map[item.choreId] = c ? c.name : (item.choreName || '?');
+      }
+    }
     historyWeeks(ctx).forEach(function (w) {
       var rec = ctx.history[w];
       var inYear = isoWeek(w).year === year;
       (rec.rows || []).forEach(function (r) {
-        var p = people[r.personId];
-        if (!p) p = people[r.personId] = { id: r.personId, name: r.name, removed: true, all: blank(), year: blank() };
+        var p = person(r.personId, r.name);
+        var stt = itemStatus(r, w, curWeek);
         [p.all].concat(inYear ? [p.year] : []).forEach(function (b) {
           if (r.choreId === FERIEN) { b.ferien++; return; }
           b.weeks++;
           if (r.choreId === FREI) { b.frei++; return; }
           b.points += num(r.effort, 0);
           b.chores[r.choreId] = (b.chores[r.choreId] || 0) + 1;
+          if (b.st[stt] !== undefined) b.st[stt]++;
         });
-        if (r.choreId !== FERIEN && r.choreId !== FREI && !choreNames[r.choreId]) {
-          var c = ctx.choreById[r.choreId];
-          choreNames[r.choreId] = c ? c.name : (r.choreName || '?');
-        }
+        if (isTask(r)) nameOf(choreNames, r);
+      });
+      (rec.extras || []).forEach(function (e) {
+        var p = person(e.personId);
+        var stt = itemStatus(e, w, curWeek);
+        [p.all].concat(inYear ? [p.year] : []).forEach(function (b) {
+          b.x.chores[e.choreId] = (b.x.chores[e.choreId] || 0) + 1;
+          if (b.x.st[stt] !== undefined) b.x.st[stt]++;
+        });
+        nameOf(extraNames, e);
       });
     });
-    return { people: Object.keys(people).map(function (k) { return people[k]; }), choreNames: choreNames };
+    return { people: Object.keys(people).map(function (k) { return people[k]; }), choreNames: choreNames, extraNames: extraNames };
   }
 
   return {
@@ -763,7 +955,10 @@ var Logic = (function () {
     prepare: prepare, absentInWeek: absentInWeek, presentPeople: presentPeople,
     hungarian: hungarian, plan: plan, catchUp: catchUp, swapInRecord: swapInRecord,
     check: check, suggestions: suggestions, applyChanges: applyChanges,
-    holidayNotes: holidayNotes, stats: stats, neededSlots: function (d) { return neededSlots(prepare(d)); }
+    holidayNotes: holidayNotes, stats: stats, neededSlots: function (d) { return neededSlots(prepare(d)); },
+    weekEndMs: weekEndMs, isTask: isTask, doneCount: doneCount, itemStatus: itemStatus, openItems: openItems,
+    reminderDue: reminderDue, toggleDone: toggleDone, completeItem: completeItem, uncompleteItem: uncompleteItem,
+    setWaived: setWaived
   };
 })();
 

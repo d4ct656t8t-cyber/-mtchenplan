@@ -18,7 +18,7 @@
 <body>
 
 <!-- Hauptseite (Daueranzeige) -->
-<section id="view-main" class="view">
+<section id="view-main" class="view hidden">
   <header class="top">
     <div class="kw"><span id="kw-num"></span><span id="kw-range" class="range"></span></div>
     <div class="now"><div id="clock"></div><div id="today"></div></div>
@@ -36,6 +36,12 @@
 <!-- Verwaltung -->
 <section id="view-admin" class="view panel hidden"></section>
 
+<!-- Erster Start / Daten fehlen -->
+<section id="view-welcome" class="view panel hidden"></section>
+
+<!-- Nur-Lese-Ansicht (Handys) -->
+<section id="view-viewer" class="view panel hidden"></section>
+
 <!-- Nachtmodus -->
 <div id="night" class="hidden" data-act="wake"><div id="night-clock"></div></div>
 
@@ -46,6 +52,7 @@
 <noscript>Bitte JavaScript aktivieren.</noscript>
 <script src="logic.js"></script>
 <script src="store.js"></script>
+<script src="sync.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
