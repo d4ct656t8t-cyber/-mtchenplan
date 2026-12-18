@@ -1,6 +1,6 @@
 /* Ämtchenplan – Service Worker: macht die App offline nutzbar.
    Bei einem Update die Versionsnummer erhöhen. */
-var CACHE = 'aemtchenplan-v2.0.1';
+var CACHE = 'aemtchenplan-v2.0.2';
 var FILES = [
   './', './index.html', './styles.css', './logic.js', './store.js', './sync.js', './app.js',
   './manifest.webmanifest', './test.html', './tests.js',

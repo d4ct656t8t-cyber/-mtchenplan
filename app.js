@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '2.0.1';
+  var APP_VERSION = '2.0.2';
   var IDLE_MS = 3 * 60 * 1000;     // nach 3 Minuten ohne Berührung zurück zur Hauptseite
   var WAKE_MS = 60 * 1000;         // Nachtmodus: Antippen weckt für 1 Minute
   var SYNC_DELAY_MS = 60 * 1000;   // Änderungen 1 Minute sammeln, dann hochladen
@@ -187,6 +187,13 @@
     var last = st.lastOk ? new Date(st.lastOk).getTime() : 0;
     var tried = st.lastTry ? new Date(st.lastTry).getTime() : 0;
     if (Date.now() - last > 24 * 3600 * 1000 && Date.now() - tried > 15 * 60000) doSync(false);
+  }
+
+  /** Handy? (kürzere Bildschirmseite unter 600 Punkten; iPads haben mindestens 744) */
+  function isPhone() {
+    var sc = window.screen || {};
+    var a = sc.width || window.innerWidth, b = sc.height || window.innerHeight;
+    return Math.min(a, b) < 600;
   }
 
   function appUrl() {
@@ -1396,7 +1403,7 @@
 
   function viewerFooter() {
     return '<p class="muted small v-foot">Änderungen und Abhaken nur am Wand-iPad. Die Daten werden alle 5 Minuten neu geladen. ' +
-      '<button class="btn small ghost" data-act="v-role">Gerätetyp ändern</button></p>';
+      (isPhone() ? '' : '<button class="btn small ghost" data-act="v-role">Gerätetyp ändern</button>') + '</p>';
   }
 
   function viewerAction(act, el) {
@@ -1567,6 +1574,13 @@
     registerSW();
 
     role = S.getRole();
+    // Handys sind immer nur Ansicht – auch wenn dort früher (Version 1) Daten angelegt wurden.
+    // Diese alten Handy-Daten bleiben unangetastet im Speicher, werden aber nicht mehr gezeigt.
+    if (isPhone()) {
+      if (role !== 'ansicht') S.setRole('ansicht');
+      startViewer();
+      return;
+    }
     if (role === 'ansicht') { startViewer(); return; }
 
     var local = S.loadLocal(curWeek);
